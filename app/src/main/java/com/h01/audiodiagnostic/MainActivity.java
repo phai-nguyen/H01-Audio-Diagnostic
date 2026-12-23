@@ -45,9 +45,11 @@ public class MainActivity extends Activity {
         addButton(body, "2. Bắt đầu ghi log", () -> runTask(() -> {
             File d = newSession("game-test");
             String path = new File(d, "logcat.txt").getAbsolutePath();
-            String cmd = "nohup logcat -b all -v threadtime -f " + quote(path) + " -r 2048 -n 4 >/dev/null 2>&1 & echo $!";
+            String cmd = "nohup logcat -b all -v threadtime -T 1 -f " + quote(path) + " >/dev/null 2>&1 & echo $!";
             String result = shell("su", "-c", cmd);
             write(new File(d, LOG_PID), result.trim());
+            write(new File(d, "session_start.txt"), "Start time: " + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(new Date()) + "\\nBoot ID: " + shell("su", "-c", "cat /proc/sys/kernel/random/boot_id"));
+            shell("su", "-c", "log -t H01AudioDiag GAME_TEST_START");
             write(new File(root, "latest-session.txt"), d.getAbsolutePath());
             capture(d, false);
             return "Đang thử ghi log. PID=" + result.trim() + "\nMở game để tái hiện lỗi. File: " + path;
