@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(10, 8, 10, 8);
         TextView heading = new TextView(this);
-        heading.setText("H01 Audio Diagnostic V1.3");
+        heading.setText("H01 Audio Diagnostic V1.4");
         heading.setTextSize(19);
         body.addView(heading);
         status = new TextView(this);
@@ -53,9 +53,14 @@ public class MainActivity extends Activity {
             String path = new File(d, "logcat.txt").getAbsolutePath();
             String cmd = "nohup logcat -b all -v threadtime -T 1 -f " + quote(path) + " >/dev/null 2>&1 & echo $!";
             String result = shell("su", "-c", cmd);
-            write(new File(d, LOG_PID), result.trim());
-            write(new File(d, "session_start.txt"), "Start time: " + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(new Date()) + "\\nBoot ID: " + shell("su", "-c", "cat /proc/sys/kernel/random/boot_id"));
+            String kernelCmd = "nohup sh -c \"cat /dev/kmsg\" >" + quote(new File(d, "kernel_live.txt").getAbsolutePath()) + " 2>" + quote(new File(d, "kernel_live_error.txt").getAbsolutePath()) + " </dev/null & echo $!";
+            String kernelPid = shell("su", "-c", kernelCmd).split("\\n")[0].trim();
+            write(new File(d, "kernel.pid"), kernelPid);
+            write(new File(d, LOG_PID), result.split("\\n")[0].trim());
+            write(new File(d, "session_start.txt"), "Start time: " + new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(new Date()) + "\nBoot ID: " + shell("su", "-c", "cat /proc/sys/kernel/random/boot_id"));
             shell("su", "-c", "log -t H01AudioDiag GAME_TEST_START");
+            runCapture(d, "graphics_before.txt", "getprop | grep -iE 'egl|gpu|render|adreno|vulkan'; dumpsys SurfaceFlinger | head -c 131072");
+            runCapture(d, "kernel_before.txt", "dmesg | tail -n 500");
             write(new File(root, "latest-session.txt"), d.getAbsolutePath());
             capture(d, false);
             return "Đang thử ghi log. PID=" + result.trim() + "\nMở game để tái hiện lỗi. File: " + path;
@@ -64,7 +69,7 @@ public class MainActivity extends Activity {
             File d = previousSession();
             if (d == null) d = newSession("post-reboot");
             capture(d, true);
-            return "Đã thu thập dữ liệu sau reboot: " + d.getName();
+            return "Đã thu thập GPU/kernel/watchdog/tombstones: " + d.getName();
         }));
         addButton(body, "4. Dừng ghi log", () -> runTask(() -> {
             File d = previousSession();
@@ -72,6 +77,8 @@ public class MainActivity extends Activity {
             String pid = read(new File(d, LOG_PID)).trim();
             if (!pid.matches("[0-9]+")) return "Không có PID hợp lệ.";
             shell("su", "-c", "kill " + pid + " 2>/dev/null || true");
+            String kernelPid = read(new File(d, "kernel.pid")).trim();
+            if (kernelPid.matches("[0-9]+")) shell("su", "-c", "kill " + kernelPid + " 2>/dev/null || true");
             return "Đã yêu cầu dừng PID " + pid;
         }));
         addButton(body, "5. Chia sẻ ZIP gần nhất", () -> runTask(() -> {
@@ -165,6 +172,12 @@ public class MainActivity extends Activity {
         runCapture(d, "audio_services.txt", "ps -A | grep -iE 'audio|media'; ls -l /vendor/lib/hw/*audio* /system/lib/hw/*audio* 2>/dev/null");
         runCapture(d, "sound_dt.txt", "tr '\\000' '\\n' </proc/device-tree/soc/sound/status 2>/dev/null; cat /proc/asound/cards");
         if (after) {
+            runCapture(d, "graphics_after.txt", "getprop | grep -iE 'egl|gpu|render|adreno|vulkan'; dumpsys SurfaceFlinger | head -c 131072");
+            runCapture(d, "kernel_after.txt", "dmesg | tail -n 500");
+            runCapture(d, "watchdog.txt", "getprop | grep -iE 'watchdog|reboot|bootreason|boot.reason'; ls -la /data/system/watchdog* /data/anr 2>&1");
+            runCapture(d, "tombstones_listing.txt", "ls -lat /data/tombstones 2>&1 | head -n 35");
+            runCapture(d, "tombstones_recent.txt", "for f in $(ls -t /data/tombstones/tombstone_* 2>/dev/null | head -n 3); do echo ==== $f ====; head -c 131072 \"$f\"; done");
+            runCapture(d, "anr_listing.txt", "ls -lat /data/anr 2>&1 | head -n 30");
             runCapture(d, "boot_reason.txt", "getprop sys.boot.reason; getprop ro.boot.bootreason; cat /proc/sys/kernel/random/boot_id");
             runCapture(d, "pstore_listing.txt", "ls -la /sys/fs/pstore /proc/last_kmsg 2>&1");
             runCapture(d, "last_kmsg.txt", "cat /proc/last_kmsg 2>&1 | head -c 1048576");
