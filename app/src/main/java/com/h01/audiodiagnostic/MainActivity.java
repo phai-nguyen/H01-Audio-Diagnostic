@@ -1,6 +1,12 @@
 package com.h01.audiodiagnostic;
 
 import android.app.Activity;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -30,7 +36,7 @@ public class MainActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(10, 8, 10, 8);
         TextView heading = new TextView(this);
-        heading.setText("H01 Audio Diagnostic V1");
+        heading.setText("H01 Audio Diagnostic V1.3");
         heading.setTextSize(19);
         body.addView(heading);
         status = new TextView(this);
@@ -76,6 +82,44 @@ public class MainActivity extends Activity {
             ui.post(() -> share(zip));
             return "Đã tạo: " + zip.getName();
         }));
+        addButton(body, "6. Nén ZIP và lưu vào Download", () -> {
+            if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 1001);
+                status.setText("Hãy cấp quyền bộ nhớ rồi bấm lại nút lưu ZIP.");
+                return;
+            }
+            runTask(() -> {
+                File d = previousSession();
+                if (d == null) return "Chưa có phiên kiểm thử để nén.";
+                File temp = new File(root, d.getName() + ".zip");
+                zip(d, temp);
+                String name = temp.getName();
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                    if (uri == null) throw new IOException("Không tạo được file trong Download.");
+                    try (InputStream in = new FileInputStream(temp); OutputStream out = getContentResolver().openOutputStream(uri)) {
+                        if (out == null) throw new IOException("Không mở được file đích.");
+                        byte[] buffer = new byte[8192];
+                        int n;
+                        while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                    }
+                } else {
+                    File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    if (!downloads.exists() && !downloads.mkdirs()) throw new IOException("Không tạo được thư mục Download.");
+                    File dest = new File(downloads, name);
+                    try (InputStream in = new FileInputStream(temp); OutputStream out = new FileOutputStream(dest)) {
+                        byte[] buffer = new byte[8192];
+                        int n;
+                        while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+                    }
+                }
+                return "Đã lưu ZIP vào Download: " + name + "\\n/storage/emulated/0/Download/" + name;
+            });
+        });
         ScrollView scroll = new ScrollView(this);
         scroll.addView(body);
         setContentView(scroll);
